@@ -36,7 +36,18 @@ async function run(code) {
   return result.result.value;
 }
 const button = (text) => `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "${text}" && !b.disabled)`;
-const press = async (text) => { await until(`button ${text}`, () => run(`!!${button(text)}`), 30_000, 50); await run(`${button(text)}.click()`); };
+async function send(method, params) {
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  const ws = new WebSocket(pages.find((p) => p.type === "page" && p.url.startsWith("http")).webSocketDebuggerUrl);
+  await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+  const answer = new Promise((ok) => { ws.onmessage = ok; }); ws.send(JSON.stringify({ id: 1, method, params })); await answer; ws.close();
+}
+/** A real mouse press, because Chrome counts those for windows and downloads. */
+const press = async (text) => {
+  await until(`button ${text}`, () => run(`!!${button(text)}`), 30_000, 50);
+  const at = await run(`(()=>{const b=${button(text)};b.scrollIntoView({block:"nearest"});const r=b.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+};
 const front = () => run(`document.querySelector("[data-testid=now-token]")?.textContent ?? ""`);
 async function login() {
   await until("login page", () => run(`!!document.querySelector("input[name=password]")`));
@@ -114,7 +125,9 @@ try {
     await press("প্রিন্ট করুন");
   }
   await until("rush finished", async () => (await front()) === bn(7), 60_000);
-  await sleep(15_000);
+  shot("5-rush");
+  await sleep(25_000);
+  const papers = jobs("paper-size"); check(papers.every((l) => l.includes("paper=9")), "every job is A4");
   const rush = jobs("jobs-rush"); rush.forEach((l) => console.log("  ", l));
   check(rush.length - before === 3, `rush: ${rush.length - before} of 3 jobs reached the printer`);
 

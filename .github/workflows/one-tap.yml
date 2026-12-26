@@ -21,6 +21,7 @@ jobs:
             Add-Printer -Name $n[0] -DriverName $d -PortName "C:\paper\$($n[1]).pdf"
             Set-Printer -Name $n[0] -KeepPrintedJobs $true
             Set-PrintConfiguration -PrinterName $n[0] -PaperSize A4
+            ./one-tap/set-a4.ps1 $n[0]
           }
           Set-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' LegacyDefaultPrinterMode 1
           (New-Object -ComObject WScript.Network).SetDefaultPrinter('Shop BW')
