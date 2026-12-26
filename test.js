@@ -1,6 +1,6 @@
 const fs = require("fs"), crypto = require("crypto"), { execFileSync } = require("child_process");
 const qz = require("qz-tray");
-qz.websocket.setWebSocketType(require("ws"));
+qz.api.setWebSocketType(require("ws"));
 const signed = process.argv[2] === "signed";
 qz.security.setCertificatePromise((ok) => (signed ? ok(fs.readFileSync("site.crt", "utf8")) : ok()));
 qz.security.setSignatureAlgorithm("SHA512");
