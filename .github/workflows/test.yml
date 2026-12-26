@@ -1,0 +1,42 @@
+name: print
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Printers (paused, so jobs can be read)
+        run: |
+          Get-PrinterDriver | Select-Object -Expand Name
+          $d = 'Microsoft PS Class Driver'; try { Add-PrinterDriver -Name $d -ErrorAction Stop } catch { "no $d"; $d = 'Microsoft PCL6 Class Driver'; Add-PrinterDriver -Name $d }
+          foreach ($n in 'Shop BW','Shop Colour') { Add-PrinterPort -Name "C:\$($n -replace ' ','').out"; Add-Printer -Name $n -DriverName $d -PortName "C:\$($n -replace ' ','').out"; (Get-CimInstance Win32_Printer -Filter "Name='$n'") | Invoke-CimMethod -MethodName Pause | Out-Null }
+          Get-Printer | Format-Table Name,DriverName,PrinterStatus
+      - name: QZ Tray and packages
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          gh release download v2.3.0 -R qzind/tray -p '*x86_64.exe' -O qz.exe
+          (Get-AuthenticodeSignature qz.exe).SignerCertificate.Subject
+          Start-Process .\qz.exe -ArgumentList '/S' -Wait
+          Get-ChildItem 'C:\Program Files\QZ Tray' | Select-Object -Expand Name
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: Own certificate (made here, thrown away)
+        shell: bash
+        run: |
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Print Test Root/O=Print Test" -addext "basicConstraints=critical,CA:TRUE"
+          openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=Print Test Shop/O=Print Test"
+          openssl x509 -req -in site.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -sha256 -out site.crt
+          cp ca.crt "/c/Program Files/QZ Tray/override.crt"
+      - name: Print
+        run: |
+          Get-Process qz-tray*,java* -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process 'C:\Program Files\QZ Tray\qz-tray.exe'; Start-Sleep 12
+          '--- signed'; node test.js signed
+          '--- jobs as Windows holds them'; Start-Sleep 2; .\jobs.ps1
+          '--- unsigned (should be stopped)'; node test.js unsigned
+      - name: Log
+        if: always()
+        run: Get-ChildItem "$env:APPDATA\qz\*.log","$env:ProgramData\qz\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -Tail 40 }

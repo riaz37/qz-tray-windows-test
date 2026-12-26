@@ -1,0 +1,1 @@
+{ "name": "qz-windows-print-test", "private": true, "dependencies": { "qz-tray": "2.3.0", "ws": "8.18.0" } }
