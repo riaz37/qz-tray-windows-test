@@ -1,0 +1,38 @@
+name: one-tap
+on:
+  workflow_dispatch:
+    inputs: { runner: { default: windows-2025 } }
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 12
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pretend A4 printers that write PDF files
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          mkdir C:\paper | Out-Null
+          $d='Microsoft Print To PDF'
+          if (-not (Get-PrinterDriver -Name $d -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $d }
+          foreach ($n in @('Shop BW','out'),@('Shop Colour','colour')) {
+            Add-PrinterPort -Name "C:\paper\$($n[1]).pdf"
+            Add-Printer -Name $n[0] -DriverName $d -PortName "C:\paper\$($n[1]).pdf"
+            Set-Printer -Name $n[0] -KeepPrintedJobs $true
+            Set-PrintConfiguration -PrinterName $n[0] -PaperSize A4
+          }
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' LegacyDefaultPrinterMode 1
+          (New-Object -ComObject WScript.Network).SetDefaultPrinter('Shop BW')
+          Get-CimInstance Win32_Printer | Format-Table Name,DriverName,Default
+      - name: Print
+        run: node one-tap/drive.mjs
+        env: { SITE: '${{ secrets.SITE }}', LOGIN: '${{ secrets.LOGIN }}', PASSWORD: '${{ secrets.PASSWORD }}' }
+      - name: Lock the results
+        if: always()
+        shell: bash
+        run: tar cz results | openssl enc -aes-256-cbc -pbkdf2 -pass env:ZIP -out results.enc
+        env: { ZIP: '${{ secrets.ZIP }}' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: results.enc, retention-days: 1 }
