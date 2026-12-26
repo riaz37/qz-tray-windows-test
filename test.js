@@ -10,7 +10,7 @@ const pdf = () => { const o = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/K
   let b = "%PDF-1.4\n"; const at = o.map((x, i) => { const p = b.length; b += `${i + 1} 0 obj\n${x}\nendobj\n`; return p; }); const x = b.length;
   return Buffer.from(b + `xref\n0 7\n0000000000 65535 f \n${at.map((p) => String(p).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size 7/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`).toString("base64"); };
 (async () => {
-  await limit(qz.websocket.connect({ host: "localhost", usingSecure: false, retries: 5, delay: 1 }), 25);
+  await limit(qz.websocket.connect({ host: "localhost", usingSecure: false, retries: 5, delay: 1 }), signed ? 25 : 8);
   console.log("connected", await limit(qz.api.getVersion(), 5));
   try { console.log("printers", JSON.stringify(await limit(qz.printers.find(), 10))); } catch (e) { console.log(signed ? "FAIL" : "EXPECTED", "printers:", e.message); }
   if (signed) for (const [printer, name, o] of [
