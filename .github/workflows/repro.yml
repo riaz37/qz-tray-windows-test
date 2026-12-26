@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions: { contents: read }
 jobs:
   windows:
-    strategy: { fail-fast: false, matrix: { how: [fresh, wait1, wait3, wait8, popup] } }
+    strategy: { fail-fast: false, matrix: { how: [kiosk-popup, dialog-tab, dialog-popup] } }
     runs-on: windows-2025
     timeout-minutes: 6
     defaults: { run: { shell: pwsh } }

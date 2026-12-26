@@ -17,13 +17,13 @@ const clock=()=>new Date().toISOString().slice(17,23);
 async function one(name,pages,{again,wait,popup}){
   const blob=new Blob([await (await fetch("/pdf?"+pages)).arrayBuffer()],{type:"application/pdf"}); const url=URL.createObjectURL(blob);
   document.title=name; const began=performance.now(); let seen=false,back,tries=0; const taken=new Promise(r=>back=r);
-  if(popup){ // Every print in a window of its own.
-    const w=open("/empty?"+name,name,"popup,width=200,height=100"); if(!w){log.push(name+" NO WINDOW");return}
-    await new Promise(r=>w.addEventListener("load",r,{once:true})); w.document.title=name; const f=w.document.createElement("iframe"); f.src=url;
-    await new Promise(r=>{f.onload=r;w.document.body.append(f)});
-    w.addEventListener("blur",()=>{seen=true;w.addEventListener("focus",back,{once:true})},{once:true}); f.contentWindow.print(); tries=1;
-    const end=performance.now()+8000; while(!seen&&performance.now()<end)await sleep(20);
-    if(seen)await Promise.race([taken,sleep(5000)]); log.push(name+(seen?" ok ":" NOT SEEN ")+clock()); await sleep(wait); return }
+  if(popup){ // Every print in a window of its own, which then goes behind this one.
+    window.name="shop"; const w=open("","_blank","popup,width=420,height=160,left=600,top=560"); if(!w){log.push(name+" NO WINDOW");return}
+    w.document.title=name; const f=w.document.createElement("iframe"); f.src=url; await new Promise(r=>{f.onload=r;w.document.body.append(f)});
+    w.addEventListener("blur",()=>{seen=true;w.addEventListener("focus",back,{once:true})},{once:true}); f.contentWindow.print();
+    const end=performance.now()+15000; while(!seen&&performance.now()<end)await sleep(20);
+    if(seen)await Promise.race([taken.then(()=>log.push("back")),sleep(15000)]); w.open("","shop"); await sleep(300);
+    w.setTimeout("close()",120000+pages*3000); log.push(name+(seen?" ok ":" NOT SEEN ")+clock()+" shop in front: "+document.hasFocus()); await sleep(wait); return }
   addEventListener("blur",()=>{seen=true;addEventListener("focus",back,{once:true})},{once:true});
   while(!seen&&performance.now()-began<30000){ tries++; const f=document.createElement("iframe"); f.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; f.src=url;
     await new Promise(r=>{f.onload=r;document.body.append(f)}); f.contentWindow.print(); const end=performance.now()+again; while(!seen&&performance.now()<end)await sleep(20); if(!seen)f.remove() }
@@ -35,7 +35,7 @@ createServer((q, r) => { if (q.url.startsWith("/empty")) { r.setHeader("content-
 const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 let n = 0, port;
 async function open() {
-  port = 9400 + n; const c = spawn(CHROME, ["--kiosk-printing", `--remote-debugging-port=${port}`, `--user-data-dir=${join(process.cwd(), `r${n++}`)}`, "--no-first-run", "--no-default-browser-check", "--disable-popup-blocking", "http://localhost:8123/"], { stdio: "ignore" });
+  port = 9400 + n; const c = spawn(CHROME, [...(process.env.HOW.startsWith("dialog") ? [] : ["--kiosk-printing"]), `--remote-debugging-port=${port}`, `--user-data-dir=${join(process.cwd(), `r${n++}`)}`, "--no-first-run", "--no-default-browser-check", "http://localhost:8123/"], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { if (await run("typeof go === 'function' && document.hasFocus()")) break; } catch {} await sleep(200); }
   await sleep(1000); return async () => { c.kill(); await sleep(1500); };
 }
@@ -47,12 +47,14 @@ async function run(code) {
   const { result } = await a; ws.close(); return result.result.value;
 }
 const list = () => ps("-File", "one-tap/jobs.ps1").split(/\r?\n/).filter((l) => l.startsWith("Shop"));
-const how = { fresh: { again: 1500, wait: 0 }, wait1: { again: 1500, wait: 1000 }, wait3: { again: 1500, wait: 3000 }, wait8: { again: 1500, wait: 8000 }, popup: { popup: true, wait: 0 } }[process.env.HOW];
-const setups = [["small", [2, 1, 3, 4, 5], how], ["big", [60, 2, 1, 3, 4], how], ["huge", [200, 1, 2], how]];
+const HOW = process.env.HOW, dialog = HOW.startsWith("dialog");
+const how = { again: 20000, wait: 0, popup: HOW.endsWith("popup") };
+const setups = dialog ? [["big", [60, 2, 1], how]] : [["small", [2, 1, 3, 4, 5], how], ["big", [60, 2, 1, 3, 4], how], ["huge", [200, 1, 2], how]];
+if (dialog) spawn("pwsh", ["-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; Start-Sleep 3; while($true){ Start-Sleep 3; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }"], { stdio: "ignore" });
 for (const [tag, sizes, o] of setups) {
   const close = await open();
   console.log("==", tag, sizes.join("+"), "|", await run(`go("${tag}",${JSON.stringify(sizes)},${JSON.stringify(o)})`));
-  await sleep(12000);
+  await sleep(sizes[0] === 200 ? 45000 : 14000);
   const got = list().filter((l) => l.includes(`| ${tag}-`)); const seen = got.map((l) => Number(l.match(/pages (\d+)/)[1])).sort((a, b) => a - b).join(), want = [...sizes].sort((a, b) => a - b).join(); console.log("   ", seen === want ? "PASS" : `FAIL wanted ${want}, got ${seen}`,`   reached the printer: ${got.length} of ${sizes.length}`); got.forEach((l) => console.log("     ", l.slice(0, 150)));
   await close();
 }
