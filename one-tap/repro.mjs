@@ -13,15 +13,16 @@ function pdf(pages) { // A4, one line of text on each page.
 const page = `<!doctype html><title>x</title><h1>test</h1><script>
 const log=[]; let t0=0; for(const e of ["blur","focus"]) addEventListener(e,()=>log.push(e+"@"+Math.round(performance.now()-t0)));
 let frame; const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-async function one(name,pages,{keep,wait}){
+let frames=[];
+async function one(name,pages,{retry}){
   const blob=new Blob([await (await fetch("/pdf?"+pages)).arrayBuffer()],{type:"application/pdf"});
-  if(frame&&!keep){URL.revokeObjectURL(frame.src);frame.remove();}
-  document.title=name; const f=document.createElement("iframe"); frame=f;
+  document.title=name; const f=document.createElement("iframe"); frames.push(f);
   f.style.cssText="position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; f.src=URL.createObjectURL(blob);
   await new Promise(r=>{f.onload=r;document.body.append(f)});
-  t0=performance.now(); log.push(name);
-  const taken=new Promise(done=>{const timer=setTimeout(()=>done(false),15000);addEventListener("blur",()=>{clearTimeout(timer);addEventListener("focus",()=>done(true),{once:true})},{once:true})});
-  f.contentWindow.print(); log.push("returned@"+Math.round(performance.now()-t0)); const ok=await taken; if(!ok)log.push("NOT SEEN"); await sleep(wait);
+  t0=performance.now(); let seen=false,back; const taken=new Promise(r=>back=r);
+  addEventListener("blur",()=>{seen=true;addEventListener("focus",back,{once:true})},{once:true});
+  let asked=0; while(!seen&&performance.now()-t0<60000){asked++;f.contentWindow.print();const end=performance.now()+retry;while(!seen&&performance.now()<end)await sleep(20)}
+  if(!seen){log.push(name+" NOT SEEN");return} await taken; log.push(name+" asked "+asked+"x, "+Math.round(performance.now()-t0)+"ms");
 }
 async function go(tag,sizes,o){log.length=0;for(const [i,n] of sizes.entries())await one(tag+"-"+(i+1),n,o);return log.join(" ")}
 </script>`;
@@ -42,23 +43,23 @@ async function run(code) {
 }
 const list = () => ps("-File", "one-tap/jobs.ps1").split(/\r?\n/).filter((l) => l.startsWith("Shop"));
 const setups = [
-  ["now-small", [2, 2, 2], { keep: false, wait: 0 }], ["now-big", [60, 2, 1], { keep: false, wait: 0 }],
-  ["keep-small", [2, 2, 2], { keep: true, wait: 0 }], ["keep-big", [60, 2, 1], { keep: true, wait: 0 }],
-  ["wait2-big", [60, 2, 1], { keep: false, wait: 2000 }], ["wait5-big", [60, 2, 1], { keep: false, wait: 5000 }],
+  ["small", [2, 1, 3, 4, 5], { retry: 1500 }], ["big", [60, 2, 1, 3, 4], { retry: 1500 }],
+  ["huge", [200, 1, 2], { retry: 1500 }], ["again", [60, 2, 1, 3, 4], { retry: 1500 }],
 ];
 for (const [tag, sizes, o] of setups) {
   const close = await open();
   console.log("==", tag, sizes.join("+"), "|", await run(`go("${tag}",${JSON.stringify(sizes)},${JSON.stringify(o)})`));
-  await sleep(6000);
-  const got = list().filter((l) => l.includes(`| ${tag}-`)); console.log(`   reached the printer: ${got.length} of ${sizes.length}`); got.forEach((l) => console.log("     ", l.slice(0, 150)));
+  await sleep(12000);
+  const got = list().filter((l) => l.includes(`| ${tag}-`)); const seen = got.map((l) => Number(l.match(/pages (\d+)/)[1])).sort((a, b) => a - b).join(), want = [...sizes].sort((a, b) => a - b).join(); console.log("   ", seen === want ? "PASS" : `FAIL wanted ${want}, got ${seen}`,`   reached the printer: ${got.length} of ${sizes.length}`); got.forEach((l) => console.log("     ", l.slice(0, 150)));
   await close();
 }
 // Paper: what each printer says its default is, and what Chrome's job carries.
 for (const p of ["Shop BW", "Shop PCL"]) {
+  console.log("==", ps("-File", "one-tap/set-a4.ps1", p));
   console.log("== paper", p, "| Windows setting:", ps("-Command", `(Get-PrintConfiguration '${p}').PaperSize; Add-Type -AssemblyName System.Drawing; $s=New-Object System.Drawing.Printing.PrinterSettings; $s.PrinterName='${p}'; $s.DefaultPageSettings.PaperSize.ToString()`).replace(/\r?\n/g, " / "));
   ps("-Command", `(New-Object -ComObject WScript.Network).SetDefaultPrinter('${p}')`);
   const close = await open(); const tag = `paper-${p.slice(5)}`;
-  await run(`go("${tag}",[1],{keep:false,wait:3000})`); await sleep(4000);
+  await run(`go("${tag}",[1],{retry:1500})`); await sleep(4000);
   list().filter((l) => l.includes(tag)).forEach((l) => console.log("     ", l)); await close();
 }
 process.exit(0);
