@@ -1,0 +1,19 @@
+name: repro
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Printers
+        run: |
+          mkdir C:\paper | Out-Null
+          Add-PrinterDriver -Name 'Microsoft PCL6 Class Driver' -ErrorAction Continue
+          foreach ($n in @('Shop BW','out','Microsoft Print To PDF'),@('Shop PCL','pcl','Microsoft PCL6 Class Driver')) {
+            Add-PrinterPort -Name "C:\paper\$($n[1]).pdf"; Add-Printer -Name $n[0] -DriverName $n[2] -PortName "C:\paper\$($n[1]).pdf"
+            Set-Printer -Name $n[0] -KeepPrintedJobs $true; Set-PrintConfiguration -PrinterName $n[0] -PaperSize A4 }
+          (New-Object -ComObject WScript.Network).SetDefaultPrinter('Shop BW')
+      - run: node one-tap/repro.mjs
