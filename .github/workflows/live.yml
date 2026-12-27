@@ -37,6 +37,9 @@ jobs:
           Start-Process 'C:\Program Files\QZ Tray\qz-tray.exe'; Start-Sleep 12
           node browser/live.mjs
         env: { SITE: '${{ secrets.SITE }}', LOGIN: '${{ secrets.LOGIN }}', PASSWORD: '${{ secrets.PASSWORD }}' }
+      - name: Times
+        if: always()
+        run: Get-ChildItem "$env:APPDATA\qz\*.log" | Get-Content | Select-String 'font|Parsed|Starting printing|Printing complete' | Select-Object -First 25
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: results, path: results, retention-days: 1 }

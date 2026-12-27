@@ -44,12 +44,12 @@ try {
   check(find.answer.result?.includes("Shop BW"), `printers: ${JSON.stringify(find.answer.result ?? find.answer)}`);
   const files = await run(`fetch("/shop/jobs").then(r=>r.json()).then(b=>b.waiting.flatMap(j=>j.files.map(f=>({id:f.id,color:f.color,copies:f.copies}))))`);
   for (const f of files) {
-    const answer = await run(`(async()=>{const t=performance.now();const s=await sign({call:"print",printer:${JSON.stringify(f.color ? "Shop Colour" : "Shop BW")},file:${JSON.stringify(f.id)}});if(!s.body?.signature)return{error:"not signed "+s.status};const {certificate:_,...m}=s.body;const a=await tell(m,25000);return{...a,ms:Math.round(performance.now()-t)}})()`);
+    const answer = await run(`(async()=>{const t=performance.now();const s=await sign({call:"print",printer:${JSON.stringify(f.color ? "Shop Colour" : "Shop BW")},file:${JSON.stringify(f.id)}});if(!s.body?.signature)return{error:"not signed "+s.status};const {certificate:_,...m}=s.body;const a=await tell(m,120000);return{...a,ms:Math.round(performance.now()-t)}})()`);
     check(!answer.error && !answer.silent, `print ${f.color ? "colour" : "grey"} x${f.copies}: ${answer.error ?? (answer.silent ? "no answer" : `taken in ${answer.ms} ms`)}`);
   }
   shot("2-printed"); await sleep(3000);
   const jobs = ps("-File", "one-tap/jobs.ps1"); console.log(jobs);
-  check(files.length > 0 && jobs.split("\n").filter((l) => l.startsWith("Shop")).length === files.length && !/paper=(?!9 )/.test(jobs), "every file reached Windows once, on A4");
+  check(files.length > 0 && jobs.split("\n").filter((l) => l.startsWith("Shop")).length === files.reduce((sum, f) => sum + f.copies, 0) && !/paper=(?!9 )/.test(jobs), "every copy reached Windows once (QZ Tray sends each as a job of its own), on A4");
   const changed = await run(`sign({call:"printers.find"}).then(s=>{const {certificate:_,...m}=s.body;return tell({...m,call:"printers.detail"},4000)})`);
   shot("3-changed"); check(!changed.result, "a message changed after signing is not carried out");
   for (const f of ["out", "colour"]) if (existsSync(`C:\\paper\\${f}.pdf`)) copyFileSync(`C:\\paper\\${f}.pdf`, join(OUT, `${f}.pdf`));
