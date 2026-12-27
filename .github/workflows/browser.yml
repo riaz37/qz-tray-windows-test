@@ -1,0 +1,50 @@
+name: browser
+on:
+  workflow_dispatch:
+    inputs: { runner: { default: windows-2025 }, site: { default: 'https://example.com/' } }
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 12
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pretend A4 printers that write PDF files
+        run: |
+          mkdir C:\paper | Out-Null
+          $d='Microsoft Print To PDF'
+          if (-not (Get-PrinterDriver -Name $d -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $d }
+          foreach ($n in @('Shop BW','out'),@('Shop Colour','colour')) {
+            Add-PrinterPort -Name "C:\paper\$($n[1]).pdf"
+            Add-Printer -Name $n[0] -DriverName $d -PortName "C:\paper\$($n[1]).pdf"
+            Set-Printer -Name $n[0] -KeepPrintedJobs $true
+            Set-PrintConfiguration -PrinterName $n[0] -PaperSize A4
+            ./one-tap/set-a4.ps1 $n[0]
+          }
+      - name: QZ Tray
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          gh release download v2.3.0 -R qzind/tray -p '*x86_64.exe' -O qz.exe
+          Start-Process .\qz.exe -ArgumentList '/S' -Wait
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: Own certificate (made here, thrown away)
+        shell: bash
+        run: |
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Print Test Root/O=Print Test" -addext "basicConstraints=critical,CA:TRUE"
+          openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=Print Test Shop/O=Print Test"
+          openssl x509 -req -in site.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -sha256 -out site.crt
+          cp ca.crt "/c/Program Files/QZ Tray/override.crt"
+      - name: Print from Chrome
+        run: |
+          Get-Process qz-tray*,java* -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process 'C:\Program Files\QZ Tray\qz-tray.exe'; Start-Sleep 12
+          node browser/drive.mjs
+        env: { SITE: '${{ inputs.site }}' }
+      - name: Log
+        if: always()
+        run: Get-ChildItem "$env:APPDATA\qz\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_ -Tail 30 | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: results, retention-days: 1 }
